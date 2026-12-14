@@ -1824,6 +1824,8 @@ export type DesktopBootstrapEvent =
     }
 
 export interface HermesApiRequest {
+  /** Transfer-only pin checked against the resolved registry backend on each send. */
+  expectedTransferUrl?: string
   path: string
   method?: string
   body?: unknown
