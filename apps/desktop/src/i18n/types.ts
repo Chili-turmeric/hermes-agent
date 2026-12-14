@@ -4046,6 +4046,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     openInExternal: string
     popIn: string
     popOut: string
+    viewportBadge: (width: number, height: number) => string
+    viewportRestore: string
     linkHint: string
     sourceLineTitle: string
     source: string
