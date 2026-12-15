@@ -11,9 +11,10 @@ import { isWindowsAbsolutePath } from '@/lib/path-compare'
 import { classifyLocalPreviewFile, fileBasename } from '@/lib/preview-file-target'
 import type { PreviewTarget } from '@/store/preview'
 
-// Mirrors `_FS_DATA_URL_MAX_BYTES` in the backend filesystem endpoint.
-const REMOTE_HTML_PREVIEW_MAX_BYTES = 16 * 1024 * 1024
+// Mirrors `_FS_HTML_DATA_URL_MAX_BYTES` in the backend filesystem endpoint (supports large HTML artifacts with embedded images).
+const REMOTE_HTML_PREVIEW_MAX_BYTES = 64 * 1024 * 1024
 const REMOTE_HTML_PREVIEW_MAX_BASE64_BYTES = Math.ceil(REMOTE_HTML_PREVIEW_MAX_BYTES / 3) * 4
+const TEXT_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
 const STYLE_MARKUP_PROBE = /<[/\w!]/
@@ -690,18 +691,8 @@ export function validatedRemoteHtmlDataUrl(value: string): string | null {
   }
 }
 
-export function remoteHtmlPreviewDocument(dataUrl: string): string | null {
-  const validated = validatedRemoteHtmlDataUrl(dataUrl)
-
-  if (!validated) {
-    return null
-  }
-
+function sanitizeHtmlPreviewDocument(html: string): string {
   const csp = `default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; media-src data:; font-src data:; style-src 'unsafe-inline'`
-
-  const html = new TextDecoder().decode(
-    Uint8Array.from(atob(validated.slice(validated.indexOf(',') + 1)), char => char.charCodeAt(0))
-  )
 
   const document = new DOMParser().parseFromString(
     getRemoteHtmlPurifier().sanitize(html, {
@@ -730,6 +721,20 @@ export function remoteHtmlPreviewDocument(dataUrl: string): string | null {
   document.head.prepend(policy)
 
   return `<!doctype html>${document.documentElement.outerHTML}`
+}
+
+export function remoteHtmlPreviewDocument(dataUrl: string): string | null {
+  const validated = validatedRemoteHtmlDataUrl(dataUrl)
+
+  if (!validated) {
+    return null
+  }
+
+  const html = new TextDecoder().decode(
+    Uint8Array.from(atob(validated.slice(validated.indexOf(',') + 1)), char => char.charCodeAt(0))
+  )
+
+  return sanitizeHtmlPreviewDocument(html)
 }
 
 export async function openPreviewTargetInBrowser(target: PreviewTarget): Promise<void> {
@@ -841,7 +846,7 @@ async function enrichPreviewTarget(target: PreviewTarget | null, scope?: Desktop
       binary: result.binary,
       byteSize: result.byteSize,
       language: result.language || target.language,
-      large: (result.byteSize ?? 0) > 512 * 1024,
+      large: (result.byteSize ?? 0) > TEXT_PREVIEW_MAX_BYTES,
       mimeType: result.mimeType
     }
   } catch {

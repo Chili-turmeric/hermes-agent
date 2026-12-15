@@ -212,12 +212,14 @@ export async function readDesktopDir(path: string, scope?: DesktopFsSessionScope
 
 export async function readDesktopFileText(
   path: string,
-  scope?: DesktopFsSessionScope
+  scope?: DesktopFsSessionScope,
+  options?: { full?: boolean }
 ): Promise<HermesReadFileTextResult> {
   const route = fsRoute(scope)
+  const full = Boolean(options?.full)
 
   if (readsThisMachine(route)) {
-    const result = await bridge().readFileText(path)
+    const result = full ? await bridge().readFileText(path, { full: true }) : await bridge().readFileText(path)
 
     if (isReadFileErrorResult(result)) {
       throwForReadErrorResult(result)
@@ -226,7 +228,9 @@ export async function readDesktopFileText(
     return result
   }
 
-  return remoteFsApi<HermesReadFileTextResult>(fsPath('read-text', path, route.sessionId), undefined, route.owner)
+  const url = `${fsPath('read-text', path, route.sessionId)}${full ? '&full=1' : ''}`
+
+  return remoteFsApi<HermesReadFileTextResult>(url, undefined, route.owner)
 }
 
 // Save UTF-8 text back to a file. Local writes go through the hardened Electron

@@ -234,9 +234,10 @@ def _refuse_sensitive_write(target: Path, requested: str, root: Optional[Path] =
 
 
 _FS_TEXT_SOURCE_MAX_BYTES = 64 * 1024 * 1024
-_FS_TEXT_PREVIEW_MAX_BYTES = 512 * 1024
-# Spot-editor save ceiling: the editor only opens non-truncated text (<= the
-# preview cap), so this guards against a pasted megablob, not expected payloads.
+_FS_TEXT_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
+# HTML artifacts with embedded images (e.g. multi-PR screenshot galleries) can exceed the 16 MB attachment cap.
+_FS_HTML_DATA_URL_MAX_BYTES = _FS_TEXT_SOURCE_MAX_BYTES
+# Spot-editor save ceiling: matches the default preview cap.
 _FS_TEXT_WRITE_MAX_BYTES = 8 * 1024 * 1024
 
 _FS_PREVIEW_LANGUAGE_BY_EXT = {
@@ -1325,8 +1326,13 @@ async def fs_list(path: str, request: Request, profile: Optional[str] = None):
 
 @router.get("/api/fs/read-text")
 async def fs_read_text(
-    path: str, request: Request = None, profile: Optional[str] = None, session_id: Optional[str] = None,
+    path: str,
+    request: Request = None,
+    profile: Optional[str] = None,
+    session_id: Optional[str] = None,
+    full: bool = False,
 ):
+    read_limit = _FS_TEXT_SOURCE_MAX_BYTES if full else _FS_TEXT_PREVIEW_MAX_BYTES
     session = await _fs_owned_session(session_id, profile)
     # A staged paste or pick previews from this host, as read-data-url reads it back to send.
     backend = await asyncio.to_thread(_remote_fs_backend, path, profile)
@@ -1337,7 +1343,7 @@ async def fs_read_text(
                 backend,
                 path,
                 max_bytes=_FS_TEXT_SOURCE_MAX_BYTES,
-                read_limit=_FS_TEXT_PREVIEW_MAX_BYTES,
+                read_limit=read_limit,
             )
         except Exception as exc:
             _raise_fs_backend_error(exc)
@@ -1349,7 +1355,7 @@ async def fs_read_text(
             "mimeType": _fs_mime_type(type_path),
             "path": target,
             "text": data.decode("utf-8", errors="replace"),
-            "truncated": size > _FS_TEXT_PREVIEW_MAX_BYTES,
+            "truncated": size > read_limit,
         }
     profile_home = _fs_profile_home(profile)
     # A session's /workspace is its own sandbox, resolved as download resolves it.
@@ -1362,7 +1368,7 @@ async def fs_read_text(
     if st.st_size > _FS_TEXT_SOURCE_MAX_BYTES:
         raise HTTPException(status_code=413, detail="File too large")
     data = await asyncio.to_thread(
-        _fs_read_bytes, target, min(st.st_size, _FS_TEXT_PREVIEW_MAX_BYTES),
+        _fs_read_bytes, target, min(st.st_size, read_limit),
     )
     type_path = _fs_preview_type_path(path, target)
     return {
@@ -1372,7 +1378,7 @@ async def fs_read_text(
         "mimeType": _fs_mime_type(type_path),
         "path": str(target),
         "text": data.decode("utf-8", errors="replace"),
-        "truncated": st.st_size > _FS_TEXT_PREVIEW_MAX_BYTES,
+        "truncated": st.st_size > read_limit,
     }
 
 
@@ -1588,12 +1594,14 @@ async def fs_read_data_url(
     path: str, request: Request, profile: Optional[str] = None, session_id: Optional[str] = None,
 ):
     from hermes_cli.web_server import _FS_DATA_URL_MAX_BYTES
+    is_html_request = _fs_preview_type_path(path, path).suffix.lower() in {".html", ".htm"}
+    max_bytes = _FS_HTML_DATA_URL_MAX_BYTES if is_html_request else _FS_DATA_URL_MAX_BYTES
     session = await _fs_owned_session(session_id, profile)
     backend = await asyncio.to_thread(_remote_fs_backend, path, profile)
     if backend is not None:
         try:
             data, _size, target = await asyncio.to_thread(
-                _remote_read_bytes, backend, path, max_bytes=_FS_DATA_URL_MAX_BYTES
+                _remote_read_bytes, backend, path, max_bytes=max_bytes
             )
         except Exception as exc:
             _raise_fs_backend_error(exc)
@@ -1605,9 +1613,10 @@ async def fs_read_data_url(
     if not await asyncio.to_thread(_is_host_file, str(target), profile):
         await asyncio.to_thread(_hosted_fs_read_guard, target, request)
     target, st, stamp = await asyncio.to_thread(_fs_regular_file_with_stamp, target, _fs_profile_home(profile))
-    if st.st_size > _FS_DATA_URL_MAX_BYTES:
+    is_html = is_html_request or _fs_preview_type_path(path, target).suffix.lower() in {".html", ".htm"}
+    effective_max = _FS_HTML_DATA_URL_MAX_BYTES if is_html else _FS_DATA_URL_MAX_BYTES
+    if st.st_size > effective_max:
         raise HTTPException(status_code=413, detail="File too large")
-    # A transcript image is read again on every remount. The browser keeps the body in its own
     # HTTP cache and revalidates each time, so an unchanged file costs a 304 instead of its bytes
     # over a slow link, and a rewritten one is fetched fresh.
     validators = {"Cache-Control": "private, no-cache", "ETag": f'"{stamp}"'}

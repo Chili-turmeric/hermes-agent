@@ -64,7 +64,7 @@ import { notifyWorkspaceChanged } from '@/store/workspace-events'
 import { resolveBinaryPreviewDataUrl, useLocalFileAutoRefresh } from './preview-file-watch'
 
 const SHIKI_THEME = { dark: 'github-dark-default', light: 'github-light-default' } as const
-const TEXT_PREVIEW_MAX_BYTES = 512 * 1024
+const TEXT_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 const SOURCE_CHUNK_LINES = 200
 const SOURCE_LINE_PX = 20
 const SOURCE_OVERSCAN_LINES = 400
@@ -291,9 +291,9 @@ function dataUrlToBlob(dataUrl: string) {
   return new Blob([bytes], { type: 'application/pdf' })
 }
 
-async function readTextPreview(filePath: string, sessionId?: string) {
+async function readTextPreview(filePath: string, sessionId?: string, full?: boolean) {
   try {
-    return await readDesktopFileText(filePath, { sessionId })
+    return await readDesktopFileText(filePath, { sessionId }, full ? { full: true } : undefined)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
 
@@ -865,6 +865,20 @@ function useInPlaceRenameReset(
   }, [filePath, reloadKey])
 }
 
+// Editing is only offered for whole, readable text within the save cap (8 MB) —
+// never images, binaries, or files whose tail was truncated.
+function canEditTextPreview(isText: boolean, isImage: boolean, blockedByTarget: boolean, state: LocalPreviewState) {
+  return (
+    isText &&
+    !isImage &&
+    !blockedByTarget &&
+    state.text !== undefined &&
+    !state.truncated &&
+    !state.binary &&
+    (state.byteSize ?? 0) <= TEXT_PREVIEW_MAX_BYTES
+  )
+}
+
 export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered, reloadKey, sessionId, target }: {
   autoReloadKey?: number
   onClose?: () => void
@@ -979,7 +993,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
           return
         }
 
-        const result = await readTextPreview(filePath, sessionId)
+        const result = await readTextPreview(filePath, sessionId, forcePreview)
 
         if (active) {
           const shouldBlock = !forcePreview && (result.binary || (result.byteSize ?? 0) > TEXT_PREVIEW_MAX_BYTES)
@@ -1080,10 +1094,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
     return () => URL.revokeObjectURL(objectUrl)
   }, [isPdf, state.dataUrl])
 
-  // Editing is only offered for whole, readable text — never images, binaries,
-  // or files we only loaded the first 512 KB of (saving would drop the tail).
-  const canEdit =
-    isText && !isImage && !blockedByTarget && state.text !== undefined && !state.truncated && !state.binary
+  const canEdit = canEditTextPreview(isText, isImage, blockedByTarget, state)
 
   // Per-keystroke: update the draft ref (no render) and only set `dirty` when it
   // actually changes — React bails on an identical value, so a long typing run
@@ -1369,7 +1380,6 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
     // The pane hands an HTML file over only once Source was picked; that pick
     // outranks the diff-first default.
     const mode = userMode && modes.includes(userMode) ? userMode : onSelectRendered ? 'source' : autoMode
-
     const selectMode = (next: PreviewViewMode) => {
       if (next === 'rendered' && onSelectRendered) {
         onSelectRendered()

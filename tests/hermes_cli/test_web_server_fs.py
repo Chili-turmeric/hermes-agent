@@ -1686,3 +1686,38 @@ def test_agent_fs_path_leaves_host_paths_to_fs_path(monkeypatch, tmp_path):
     assert web_server_files._agent_fs_path("note.txt", cwd=str(tmp_path)) == target.resolve()
     assert web_server_files._agent_container_path("//server/share/x") is None
     assert web_server_files._agent_container_path("C:/data/x") is None
+
+
+def test_fs_read_text_full_flag_bypasses_default_preview_truncation(client, tmp_path, monkeypatch):
+    """HADESK-884: default read-text caps at _FS_TEXT_PREVIEW_MAX_BYTES; full=1 reads up to _FS_TEXT_SOURCE_MAX_BYTES."""
+    monkeypatch.setattr(file_routes, "_FS_TEXT_PREVIEW_MAX_BYTES", 64)
+    target = tmp_path / "gallery.html"
+    payload = "<html><body>" + ("x" * 200) + "</body></html>"
+    target.write_text(payload, encoding="utf-8")
+
+    default_res = client.get("/api/fs/read-text", params={"path": str(target)})
+    assert default_res.status_code == 200
+    assert default_res.json()["truncated"] is True
+    assert len(default_res.json()["text"]) == 64
+
+    full_res = client.get("/api/fs/read-text", params={"path": str(target), "full": "1"})
+    assert full_res.status_code == 200
+    assert full_res.json()["truncated"] is False
+    assert full_res.json()["text"] == payload
+
+
+def test_fs_read_data_url_allows_larger_html_artifacts_than_generic_attachments(client, tmp_path, monkeypatch):
+    """HADESK-884: HTML files use _FS_HTML_DATA_URL_MAX_BYTES while non-HTML keeps _FS_DATA_URL_MAX_BYTES."""
+    monkeypatch.setattr(web_server, "_FS_DATA_URL_MAX_BYTES", 32)
+    monkeypatch.setattr(file_routes, "_FS_HTML_DATA_URL_MAX_BYTES", 256)
+    html_file = tmp_path / "prs.html"
+    html_file.write_text("<html>" + ("a" * 80) + "</html>", encoding="utf-8")
+    bin_file = tmp_path / "img.png"
+    bin_file.write_bytes(b"\x89PNG" + b"0" * 80)
+
+    html_res = client.get("/api/fs/read-data-url", params={"path": str(html_file)})
+    assert html_res.status_code == 200
+    assert html_res.json()["dataUrl"].startswith("data:text/html;base64,")
+
+    bin_res = client.get("/api/fs/read-data-url", params={"path": str(bin_file)})
+    assert bin_res.status_code == 413
