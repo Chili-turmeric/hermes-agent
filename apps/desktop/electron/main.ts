@@ -15443,7 +15443,7 @@ ipcMain.handle('hermes:readFileText', async (_event, filePath, options) => {
     })
 
     const ext = path.extname(resolvedPath).toLowerCase()
-    const readLimit = options?.full ? TEXT_PREVIEW_SOURCE_MAX_BYTES : TEXT_PREVIEW_MAX_BYTES
+    const readLimit = options?.full === true ? TEXT_PREVIEW_SOURCE_MAX_BYTES : TEXT_PREVIEW_MAX_BYTES
     const handle = await fs.promises.open(resolvedPath, 'r')
     const bytesToRead = Math.min(stat.size, readLimit)
     try {
@@ -15478,7 +15478,7 @@ ipcMain.handle('hermes:readFileText', async (_event, filePath, options) => {
 
 // Runtime desktop plugins load their FULL source through this door.
 // `hermes:readFileText` is the *preview* read and silently truncates at
-// TEXT_PREVIEW_MAX_BYTES (512 KiB) — for a plugin that means evaluating half a
+// TEXT_PREVIEW_MAX_BYTES (8 MiB) — for a plugin that means evaluating half a
 // file. Dedicated generous cap, full read, and a hard EFBIG (via maxBytes)
 // instead of truncation when the source exceeds it.
 const PLUGIN_SOURCE_MAX_BYTES = 16 * 1024 * 1024

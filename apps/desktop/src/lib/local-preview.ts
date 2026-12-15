@@ -669,6 +669,49 @@ export function isLoopbackPreviewUrl(value: string): boolean {
   }
 }
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+/** Canonical RFC 4648 base64 check without allocating `atob` + `btoa` copies (critical up to 64 MB). */
+function isCanonicalRemoteHtmlBase64(payload: string): boolean {
+  if (payload.length > REMOTE_HTML_PREVIEW_MAX_BASE64_BYTES || payload.length % 4 !== 0) {
+    return false
+  }
+
+  if (payload.length === 0) {
+    return true
+  }
+
+  if (!CANONICAL_BASE64_RE.test(payload)) {
+    return false
+  }
+
+  const pad = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0
+
+  if (pad > 0) {
+    const lastChar = payload[payload.length - pad - 1]
+    const sextet = BASE64_ALPHABET.indexOf(lastChar)
+    const zeroMask = pad === 2 ? 0x0f : 0x03
+
+    if (sextet < 0 || (sextet & zeroMask) !== 0) {
+      return false
+    }
+  }
+
+  return (payload.length / 4) * 3 - pad <= REMOTE_HTML_PREVIEW_MAX_BYTES
+}
+
+function decodeBase64Bytes(payload: string): Uint8Array {
+  const decoded = atob(payload)
+  const bytes = new Uint8Array(decoded.length)
+
+  for (let i = 0; i < decoded.length; i += 1) {
+    bytes[i] = decoded.charCodeAt(i)
+  }
+
+  return bytes
+}
+
 export function validatedRemoteHtmlDataUrl(value: string): string | null {
   const prefix = 'data:text/html;base64,'
 
@@ -676,51 +719,46 @@ export function validatedRemoteHtmlDataUrl(value: string): string | null {
     return null
   }
 
-  const payload = value.slice(prefix.length)
-
-  if (payload.length > REMOTE_HTML_PREVIEW_MAX_BASE64_BYTES || payload.length % 4 !== 0) {
-    return null
-  }
-
-  try {
-    const decoded = atob(payload)
-
-    return decoded.length <= REMOTE_HTML_PREVIEW_MAX_BYTES && btoa(decoded) === payload ? value : null
-  } catch {
-    return null
-  }
+  return isCanonicalRemoteHtmlBase64(value.slice(prefix.length)) ? value : null
 }
 
 function sanitizeHtmlPreviewDocument(html: string): string {
   const csp = `default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; media-src data:; font-src data:; style-src 'unsafe-inline'`
 
-  const document = new DOMParser().parseFromString(
-    getRemoteHtmlPurifier().sanitize(html, {
-      WHOLE_DOCUMENT: true,
-      FORBID_TAGS: ['script', 'template', 'iframe', 'frame', 'object', 'embed'],
-      FORBID_ATTR: ['href', 'xlink:href', 'action', 'formaction', 'target']
-    }),
-    'text/html'
-  )
+  // RETURN_DOM avoids serializing a 64 MB document string only to re-parse it via DOMParser.
+  const root = getRemoteHtmlPurifier().sanitize(html, {
+    WHOLE_DOCUMENT: true,
+    RETURN_DOM: true,
+    FORBID_TAGS: ['script', 'template', 'iframe', 'frame', 'object', 'embed'],
+    FORBID_ATTR: ['href', 'xlink:href', 'action', 'formaction', 'target']
+  }) as HTMLElement
 
-  document.querySelectorAll('meta[http-equiv]').forEach(element => {
+  const owner = root.ownerDocument
+  root.querySelectorAll('meta[http-equiv]').forEach(element => {
     if (element.getAttribute('http-equiv')?.toLowerCase() === 'refresh') {
       element.remove()
     }
   })
-  document.querySelectorAll('*').forEach(element => {
+  root.querySelectorAll('*').forEach(element => {
     for (const attribute of Array.from(element.attributes)) {
       if (attribute.localName === 'href' || attribute.localName === 'ping') {
         element.removeAttributeNode(attribute)
       }
     }
   })
-  const policy = document.createElement('meta')
+  const policy = owner.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
   policy.content = csp
-  document.head.prepend(policy)
+  let head = root.querySelector('head')
 
-  return `<!doctype html>${document.documentElement.outerHTML}`
+  if (!head) {
+    head = owner.createElement('head')
+    root.prepend(head)
+  }
+
+  head.prepend(policy)
+
+  return `<!doctype html>${root.outerHTML}`
 }
 
 export function remoteHtmlPreviewDocument(dataUrl: string): string | null {
@@ -730,9 +768,7 @@ export function remoteHtmlPreviewDocument(dataUrl: string): string | null {
     return null
   }
 
-  const html = new TextDecoder().decode(
-    Uint8Array.from(atob(validated.slice(validated.indexOf(',') + 1)), char => char.charCodeAt(0))
-  )
+  const html = new TextDecoder().decode(decodeBase64Bytes(validated.slice(validated.indexOf(',') + 1)))
 
   return sanitizeHtmlPreviewDocument(html)
 }
@@ -761,10 +797,9 @@ export async function openPreviewTargetInBrowser(target: PreviewTarget): Promise
   }
 
   // saveImageBuffer refuses zero bytes, so an empty remote document is staged as a blank page.
-  const decoded = atob(dataUrl.slice(dataUrl.indexOf(',') + 1)) || '<!doctype html>'
-  const bytes = Uint8Array.from(decoded, char => char.charCodeAt(0))
+  const rawBytes = decodeBase64Bytes(dataUrl.slice(dataUrl.indexOf(',') + 1))
+  const bytes = rawBytes.length > 0 ? rawBytes : new TextEncoder().encode('<!doctype html>')
   const filePath = await bridge.saveImageBuffer(bytes, '.html')
-
   if (!filePath) {
     throw new Error('Could not stage remote HTML preview')
   }

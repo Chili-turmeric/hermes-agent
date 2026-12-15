@@ -836,7 +836,7 @@ function useInPlaceRenameReset(
   filePath: string,
   reloadKey: number,
   target: PreviewTarget,
-  onReset: () => void,
+  onReset: (fileChanged: boolean) => void,
   onInPlaceRename: () => void
 ) {
   const prevFilePathRef = useRef(filePath)
@@ -850,9 +850,10 @@ function useInPlaceRenameReset(
 
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- tracks previous filePath/reloadKey props (not an atom) to detect in-place renames
   useEffect(() => {
+    const fileChanged = prevFilePathRef.current !== filePath
     const isInPlaceRename =
       prevReloadKeyRef.current === reloadKey &&
-      prevFilePathRef.current !== filePath &&
+      fileChanged &&
       isRenamedPreviewTarget(targetRef.current, prevFilePathRef.current)
     prevFilePathRef.current = filePath
     prevReloadKeyRef.current = reloadKey
@@ -860,7 +861,7 @@ function useInPlaceRenameReset(
     if (isInPlaceRename) {
       onInPlaceRenameRef.current()
     } else {
-      onResetRef.current()
+      onResetRef.current(fileChanged)
     }
   }, [filePath, reloadKey])
 }
@@ -932,7 +933,11 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
     filePath,
     reloadKey,
     target,
-    () => {
+    fileChanged => {
+      if (fileChanged) {
+        setForcePreview(false)
+      }
+
       setUserMode(null)
       setEditing(false)
       setDirty(false)

@@ -1707,13 +1707,17 @@ def test_fs_read_text_full_flag_bypasses_default_preview_truncation(client, tmp_
 
 
 def test_fs_read_data_url_allows_larger_html_artifacts_than_generic_attachments(client, tmp_path, monkeypatch):
-    """HADESK-884: HTML files use _FS_HTML_DATA_URL_MAX_BYTES while non-HTML keeps _FS_DATA_URL_MAX_BYTES."""
+    """HADESK-884: HTML files use _FS_HTML_DATA_URL_MAX_BYTES; symlinks cannot spoof HTML for non-HTML targets."""
     monkeypatch.setattr(web_server, "_FS_DATA_URL_MAX_BYTES", 32)
     monkeypatch.setattr(file_routes, "_FS_HTML_DATA_URL_MAX_BYTES", 256)
     html_file = tmp_path / "prs.html"
     html_file.write_text("<html>" + ("a" * 80) + "</html>", encoding="utf-8")
     bin_file = tmp_path / "img.png"
     bin_file.write_bytes(b"\x89PNG" + b"0" * 80)
+    spoof_link = tmp_path / "spoof.html"
+    spoof_link.symlink_to(bin_file)
+    latest_link = tmp_path / "latest"
+    latest_link.symlink_to(html_file)
 
     html_res = client.get("/api/fs/read-data-url", params={"path": str(html_file)})
     assert html_res.status_code == 200
@@ -1721,3 +1725,12 @@ def test_fs_read_data_url_allows_larger_html_artifacts_than_generic_attachments(
 
     bin_res = client.get("/api/fs/read-data-url", params={"path": str(bin_file)})
     assert bin_res.status_code == 413
+
+    # A .html symlink pointing at a non-HTML binary must keep the 16 MB non-HTML cap.
+    spoof_res = client.get("/api/fs/read-data-url", params={"path": str(spoof_link)})
+    assert spoof_res.status_code == 413
+
+    # An extensionless symlink pointing at a real .html file gets the HTML preview cap.
+    latest_res = client.get("/api/fs/read-data-url", params={"path": str(latest_link)})
+    assert latest_res.status_code == 200
+    assert latest_res.json()["dataUrl"].startswith("data:text/html;base64,")

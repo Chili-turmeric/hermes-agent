@@ -78,8 +78,10 @@ describe('remote HTML previews', () => {
     })
   })
 
-  it('rejects malformed base64', () => {
+  it('rejects malformed or non-canonical base64', () => {
+    expect(validatedRemoteHtmlDataUrl('data:text/html;base64,')).toBe('data:text/html;base64,')
     expect(validatedRemoteHtmlDataUrl('data:text/html;base64,SGVsbG8=')).toBe('data:text/html;base64,SGVsbG8=')
+    expect(validatedRemoteHtmlDataUrl('data:text/html;base64,SGVsbG9=')).toBeNull()
     expect(validatedRemoteHtmlDataUrl('data:text/html;base64,SGVsbG8')).toBeNull()
     expect(validatedRemoteHtmlDataUrl('data:text/html;base64,SGVsbG8%3D')).toBeNull()
   })
