@@ -867,7 +867,7 @@ function useInPlaceRenameReset(
 
 // Editing is only offered for whole, readable text within the save cap (8 MB) —
 // never images, binaries, or files whose tail was truncated.
-function canEditTextPreview(isText: boolean, isImage: boolean, blockedByTarget: boolean, state: LocalPreviewState) {
+function canEditTextPreview(isText: boolean, isImage: boolean, blockedByTarget: boolean | undefined, state: LocalPreviewState) {
   return (
     isText &&
     !isImage &&
