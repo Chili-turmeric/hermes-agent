@@ -25,6 +25,7 @@ import { ruPluginPreviewAccess } from './ru_plugin_preview_access'
 import { ruPluginUpdateAll } from './ru_plugin_update_all'
 import { ruPluginSettings, ruPluginsTab } from './ru_plugins'
 import { RU_NOUN, RU_PLURAL } from './ru_plural'
+import { ruPrAutomation } from './ru_pr_automation'
 import { ruPreviewWeb } from './ru_preview_web'
 import { ruProjects } from './ru_projects'
 import { ruSharedMetrics } from './ru_shared_metrics'
@@ -3306,6 +3307,7 @@ export const ruOverrides = {
       branchInFolder: (branch, folder) => `${branch}, извлечена в ${folder}`,
       sessionBranches: count => `Ветки: ${count}`,
       sessionBranchesTitle: 'Ветки, с которыми работает этот чат',
+      prAutomation: ruPrAutomation,
       mainLane: 'Этот чат',
       worktrees: 'Worktrees'
     }

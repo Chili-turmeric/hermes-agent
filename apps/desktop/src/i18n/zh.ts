@@ -27,6 +27,7 @@ import { zhPersonalities } from './zh_personalities'
 import { zhPluginPreviewAccess } from './zh_plugin_preview_access'
 import { zhPluginUpdate } from './zh_plugin_update'
 import { zhPluginUpdateAll } from './zh_plugin_update_all'
+import { zhPrAutomation } from './zh_pr_automation'
 import { zhPreviewWeb } from './zh_preview_web'
 import { zhProjects } from './zh_projects'
 import { zhSharedMetrics } from './zh_shared_metrics'
@@ -3950,6 +3951,7 @@ export const zhOverrides = {
       branchInFolder: (branch, folder) => `${folder} 中检出的 ${branch}`,
       sessionBranches: count => `${count} 个分支`,
       sessionBranchesTitle: '此对话正在处理的分支',
+      prAutomation: zhPrAutomation,
       mainLane: '此对话',
       worktrees: '工作树'
     }

@@ -26,6 +26,7 @@ import { frPersonalities } from './fr_personalities'
 import { frPluginPreviewAccess } from './fr_plugin_preview_access'
 import { frPluginUpdate } from './fr_plugin_update'
 import { frPluginUpdateAll } from './fr_plugin_update_all'
+import { frPrAutomation } from './fr_pr_automation'
 import { frPreviewWeb } from './fr_preview_web'
 import { frProjects } from './fr_projects'
 import { frSharedMetrics } from './fr_shared_metrics'
@@ -4516,6 +4517,7 @@ export const frOverrides = {
       branchInFolder: (branch, folder) => `${branch}, extraite dans ${folder}`,
       sessionBranches: count => (count === 1 ? '1 branche' : `${count} branches`),
       sessionBranchesTitle: 'Branches sur lesquelles travaille ce chat',
+      prAutomation: frPrAutomation,
       mainLane: 'Ce chat',
       worktrees: 'Worktrees'
     }
