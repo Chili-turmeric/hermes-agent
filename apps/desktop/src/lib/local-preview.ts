@@ -670,27 +670,40 @@ export function isLoopbackPreviewUrl(value: string): boolean {
 }
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
-/** Canonical RFC 4648 base64 check without allocating `atob` + `btoa` copies (critical up to 64 MB). */
+function isBase64DataCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) || // 0-9
+    code === 43 || // +
+    code === 47 // /
+  )
+}
+
+/** Constant-space canonical RFC 4648 base64 check (avoids V8 regex stack overflow and `atob`/`btoa` copies up to 64 MiB). */
 function isCanonicalRemoteHtmlBase64(payload: string): boolean {
-  if (payload.length > REMOTE_HTML_PREVIEW_MAX_BASE64_BYTES || payload.length % 4 !== 0) {
+  const len = payload.length
+
+  if (len > REMOTE_HTML_PREVIEW_MAX_BASE64_BYTES || len % 4 !== 0) {
     return false
   }
 
-  if (payload.length === 0) {
+  if (len === 0) {
     return true
   }
 
-  if (!CANONICAL_BASE64_RE.test(payload)) {
-    return false
+  const pad = payload.charCodeAt(len - 1) === 61 ? (payload.charCodeAt(len - 2) === 61 ? 2 : 1) : 0
+  const dataEnd = len - pad
+
+  for (let i = 0; i < dataEnd; i += 1) {
+    if (!isBase64DataCode(payload.charCodeAt(i))) {
+      return false
+    }
   }
 
-  const pad = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0
-
   if (pad > 0) {
-    const lastChar = payload[payload.length - pad - 1]
-    const sextet = BASE64_ALPHABET.indexOf(lastChar)
+    const sextet = BASE64_ALPHABET.indexOf(payload[dataEnd - 1])
     const zeroMask = pad === 2 ? 0x0f : 0x03
 
     if (sextet < 0 || (sextet & zeroMask) !== 0) {
@@ -698,7 +711,7 @@ function isCanonicalRemoteHtmlBase64(payload: string): boolean {
     }
   }
 
-  return (payload.length / 4) * 3 - pad <= REMOTE_HTML_PREVIEW_MAX_BYTES
+  return (len / 4) * 3 - pad <= REMOTE_HTML_PREVIEW_MAX_BYTES
 }
 
 function decodeBase64Bytes(payload: string): Uint8Array {

@@ -86,6 +86,14 @@ describe('remote HTML previews', () => {
     expect(validatedRemoteHtmlDataUrl('data:text/html;base64,SGVsbG8%3D')).toBeNull()
   })
 
+  it('validates multi-megabyte remote HTML base64 without regex stack overflow (HADESK-884)', () => {
+    // 9 MiB raw payload -> 12 MiB base64 (would overflow V8 regex stack under `(?:...)*`).
+    const largePayload = 'QUFB'.repeat(3 * 1024 * 1024)
+    const dataUrl = `data:text/html;base64,${largePayload}`
+
+    expect(validatedRemoteHtmlDataUrl(dataUrl)).toBe(dataUrl)
+  })
+
   it('wraps remote HTML in a deny-by-default content policy', () => {
     const html =
       '<meta http-equiv="refresh" content="0;url=https://example.test"><a href="https://example.test">remote</a>'

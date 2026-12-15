@@ -890,7 +890,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
 }) {
   const { t } = useI18n()
   const [state, setState] = useState<LocalPreviewState>({ loading: true })
-  const [forcePreview, setForcePreview] = useState(false)
+  const [forcedPath, setForcedPath] = useState<string | null>(null)
   const [pdfError, setPdfError] = useState<string>()
   const [pdfUrl, setPdfUrl] = useState<string>()
   // User-picked view; null = auto (diff when changed, else rendered markdown,
@@ -921,6 +921,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
   const connection = useStore($connection)
   const fsCacheKey = desktopFsCacheKey(connection)
   const filePath = filePathForTarget(target)
+  const forcePreview = forcedPath === filePath
   const filePathRef = useRef(filePath)
   filePathRef.current = filePath
   const renameAbortErrorRef = useRef(false)
@@ -935,7 +936,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
     target,
     fileChanged => {
       if (fileChanged) {
-        setForcePreview(false)
+        setForcedPath(null)
       }
 
       setUserMode(null)
@@ -949,6 +950,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
       baselineRef.current = ''
     },
     () => {
+      setForcedPath(previous => (previous === null ? null : filePath))
       if (renameAbortErrorRef.current) {
         renameAbortErrorRef.current = false
       } else {
@@ -1328,7 +1330,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
     return (
       <PreviewEmptyState
         body={binary ? t.preview.binaryBody(target.label) : t.preview.largeBody(target.label, formatBytes(size))}
-        primaryAction={{ label: t.preview.previewAnyway, onClick: () => setForcePreview(true) }}
+        primaryAction={{ label: t.preview.previewAnyway, onClick: () => setForcedPath(filePath) }}
         title={binary ? t.preview.binaryTitle : t.preview.largeTitle}
         tone="warning"
       />
