@@ -1553,7 +1553,6 @@ export function PreviewPane({
             />
           )}
 
-          {usesWebview ? <PreviewDownloadReview webviewRef={webviewRef} /> : null}
           <PreviewAnnotateAndConsoleOverlays
             advanced={advanced}
             annotate={annotate}
@@ -1628,6 +1627,7 @@ function PreviewAnnotateAndConsoleOverlays({
 }) {
   return (
     <>
+      {usesWebview ? <PreviewDownloadReview contentRef={previewContentRef} /> : null}
       {isWebPreview && annotate.draft ? (
         <PreviewAnnotateCard
           {...placeAnnotateCard({
